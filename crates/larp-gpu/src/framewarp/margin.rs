@@ -1,3 +1,5 @@
+#![allow(dead_code)]
+
 //! Optional mirrored borders for Latewarp. Adapted from tomk134's vodka-fw
 //! patch 1d559c9a (GPL-3.0-or-later), co-authored by Claude Fable 5.2.
 //! https://github.com/tomk134/vodka-fw/tree/02792df2492a711c77b4903384f251dcb30741f6

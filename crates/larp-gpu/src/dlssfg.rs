@@ -1180,6 +1180,7 @@ pub(crate) fn submitted(lists: &[This]) {
 }
 
 /// Whether the title's depth, motion vectors and camera should be copied for Reflex 2 Frame Warp.
+#[allow(dead_code)]
 pub(crate) fn wants_inputs() -> bool {
     crate::framewarp::active()
 }
