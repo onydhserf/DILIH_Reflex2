@@ -979,11 +979,33 @@ pub fn prepare() -> Result<String, String> {
             std::mem::transmute::<usize, ReleaseFeature>(release),
         )
     };
-    // The model's folder, searched after the program's own.
+    // The model and optional Reflex 2 plugin folders, searched after the program's own.
     let model = std::env::var("LARP_DLSS_PATH").ok().filter(|p| !p.trim().is_empty());
-    // Kept for the run: NGX may look in the folder after init returns.
+    let mut extra_dirs = Vec::new();
+    for extra in [
+        std::env::var("LARP_LATEWARP_PATH").ok(),
+        std::env::var("LARP_STREAMLINE_DIR").ok(),
+        crate::framewarp::latewarp_search_dir(),
+    ].into_iter().flatten() {
+        let extra = extra.trim();
+        if !extra.is_empty()
+            && !model.as_deref().is_some_and(|m| m.eq_ignore_ascii_case(extra))
+            && !extra_dirs.iter().any(|d: &String| d.eq_ignore_ascii_case(extra))
+        {
+            extra_dirs.push(extra.to_owned());
+        }
+    }
+    let mut search_dirs = Vec::new();
+    if let Some(model) = model.as_ref() {
+        search_dirs.push(model.clone());
+    }
+    search_dirs.extend(extra_dirs);
+    // Kept for the run: NGX may look in these folders after init returns.
     let paths: &'static [*const u16] = Box::leak(
-        model.as_deref().map(|p| Box::leak(wide(p).into_boxed_slice()).as_ptr()).into_iter().collect(),
+        search_dirs.iter()
+            .map(|p| Box::leak(wide(p).into_boxed_slice()).as_ptr())
+            .collect::<Vec<_>>()
+            .into_boxed_slice(),
     );
     let log = std::env::var_os("LARP_DLSS_LOG").is_some_and(|v| v == "1");
     let info: &'static CommonInfo = Box::leak(Box::new(CommonInfo {

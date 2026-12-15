@@ -635,6 +635,7 @@ fn menu_input(pad: PadState, keys: Vec<KeyState>, view_hold: bool) -> (PadState,
     let down: Vec<u8> = keys.iter().map(|k| k.virtual_key).collect();
     let taken = menu::input(held, anything, &down);
     mnk::MENU_OPEN.store(taken, Ordering::Relaxed);
+    larp_gpu::framewarp::set_menu_locked(taken || larp_gpu::pipeline::holding_input());
     if taken { (PadState::default(), Vec::new()) } else { (pad, keys) }
 }
 
@@ -1230,6 +1231,10 @@ impl State {
         // Native input's sources stand in for the sticks in the game's mappings (`crate::native`):
         // the host pads' sticks reach them through it (larp-dilih, issue 240).
         crate::native::set_pad_sticks([pad.left_x, pad.left_y, pad.right_x, pad.right_y]);
+        if larp_gpu::framewarp::active() {
+            larp_gpu::framewarp::set_vehicle(!matches!(crate::vehicle::seat(), crate::vehicle::Seat::None));
+            larp_gpu::framewarp::record_stick(pad.right_x, pad.right_y);
+        }
         // And the host pads' triggers, for the trigger entries whose second source the mouse
         // buttons took (`native_input::trigger_combo_source`; 1.3 RC4: R2 did not shoot).
         crate::native::set_pad_triggers([pad.left_trigger, pad.right_trigger]);
