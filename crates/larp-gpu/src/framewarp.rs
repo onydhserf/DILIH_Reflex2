@@ -1,3 +1,5 @@
+#![allow(dead_code)]
+
 //! Experimental NVIDIA Reflex 2 Frame Warp (`nvngx_latewarp.dll`, NGX Feature ID 15).
 //!
 //! The look latch and pad polls publish coherent watermarks. At presentation,
@@ -1439,9 +1441,7 @@ unsafe impl Send for NgxLatewarpState {}
 
 impl NgxLatewarpState {
     fn new() -> Option<Self> {
-        if latewarp_dll_path().is_none() {
-            return None;
-        }
+        latewarp_dll_path()?;
         let ngx = crate::dlss::ngx()?;
         let _guard = crate::dlss::lock();
         let mut params = std::ptr::null_mut();
