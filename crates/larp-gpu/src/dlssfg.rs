@@ -289,47 +289,12 @@ fn unlock_cap() -> bool {
     })
 }
 
-/// Optional experimental DLSS MFG ceiling for RTX 20/30 when an external MFG Unlocker is
-/// detected. The default remains 2x; setting LARP_FG_RTX20_30_MAX=3 or =4 opts into a higher
-/// generated-frame count. This is not a hardware capability guarantee and can cause driver resets.
-fn rtx_20_30_unlocked_max() -> u32 {
-    static MAX: OnceLock<u32> = OnceLock::new();
-    *MAX.get_or_init(|| {
-        let multiplier = std::env::var("LARP_FG_RTX20_30_MAX")
-            .ok()
-            .and_then(|v| v.trim().parse::<u32>().ok())
-            .filter(|n| (2..=4).contains(n))
-            .unwrap_or(2);
-        if multiplier > 2 {
-            tracing::warn!(
-                multiplier,
-                "DLSS MFG: experimental RTX 20/30 multiplier requested; unsupported configurations may hang or reset the GPU"
-            );
-        }
-        multiplier - 1
-    })
-}
-
-/// Most generated frames for DLSS or Skodar on RTX 20/30. The default remains one generated frame
-/// (2x). A higher cap is honored only when the external MFG Unlocker is actually loaded and the
-/// user explicitly opts in through LARP_FG_RTX20_30_MAX.
+/// `most` held to one generated frame (2x) for DLSS frame generation (the layer's or Skodar's) on an
+/// RTX 20/30 card (`turing_or_ampere`): DLSS frame generation runs there only through the MFG Unlocker
+/// (NGX then says it is available), and at most 2x (owner, 1.4: "RTX 20/30 with the unlocker, then at
+/// most 2x"), whatever the unlocked model reports. The layer's other generators keep their own most.
 fn rtx_20_30(generator: Generator, most: u32, turing_or_ampere: bool) -> u32 {
-    if !turing_or_ampere || !matches!(generator, Generator::Dlss | Generator::Skodar) {
-        return most;
-    }
-    let external_unlocker = crate::dlss::mfg_unlocker_loaded();
-    let max_multiplier = if external_unlocker { rtx_20_30_unlocked_max() + 1 } else { 2 };
-    rtx_20_30_cap(generator, most, turing_or_ampere, external_unlocker, max_multiplier)
-}
-
-/// Pure policy helper, kept separate so the default and opt-in ceilings are testable.
-fn rtx_20_30_cap(generator: Generator, most: u32, turing_or_ampere: bool, external_unlocker: bool, max_multiplier: u32) -> u32 {
-    if turing_or_ampere && matches!(generator, Generator::Dlss | Generator::Skodar) {
-        let max_generated = if external_unlocker { max_multiplier.clamp(2, 4) - 1 } else { 1 };
-        most.min(max_generated)
-    } else {
-        most
-    }
+    if turing_or_ampere && matches!(generator, Generator::Dlss | Generator::Skodar) { most.min(1) } else { most }
 }
 
 /// Why `generator` makes at most `most` (fewer than asked) on this card, in one line for the menu.
@@ -1527,21 +1492,16 @@ fn dlss_frame_generation_named_where_it_is_not_there_is_automatics() {
 
 #[cfg(test)]
 #[test]
-fn dlss_frame_generation_on_rtx_20_30_defaults_to_2x_and_has_explicit_mfg_opt_in() {
+fn dlss_frame_generation_on_rtx_20_30_is_2x_at_most() {
     use Generator::*;
-    // Without the external unlocker, RTX 20/30 DLSS and Skodar remain at 2x.
-    assert_eq!(rtx_20_30_cap(Dlss, 3, true, false, 4), 1);
-    assert_eq!(rtx_20_30_cap(Skodar, 3, true, false, 4), 1);
-    // The external unlocker alone does not lift the conservative default.
-    assert_eq!(rtx_20_30_cap(Dlss, 3, true, true, 2), 1);
-    // Explicit 3x/4x opt-in is honored only with the external unlocker.
-    assert_eq!(rtx_20_30_cap(Dlss, 3, true, true, 3), 2);
-    assert_eq!(rtx_20_30_cap(Dlss, 3, true, true, 4), 3);
-    assert_eq!(rtx_20_30_cap(Skodar, 3, true, true, 4), 3);
-    // Other generators and non-Turing/Ampere cards keep their own maximum.
-    assert_eq!(rtx_20_30_cap(Mvfg, 3, true, false, 4), 3);
-    assert_eq!(rtx_20_30_cap(Fsr, 1, true, false, 4), 1);
-    assert_eq!(rtx_20_30_cap(Dlss, 3, false, false, 4), 3);
+    // The MFG Unlocker's model may say 3x or 4x: an RTX 20/30 card is held to 2x.
+    assert_eq!(rtx_20_30(Dlss, 3, true), 1);
+    assert_eq!(rtx_20_30(Skodar, 3, true), 1);
+    assert_eq!(rtx_20_30(Dlss, 1, true), 1);
+    // The other generators keep theirs; RTX 40/50 keep DLSS's.
+    assert_eq!(rtx_20_30(Mvfg, 3, true), 3);
+    assert_eq!(rtx_20_30(Fsr, 1, true), 1);
+    assert_eq!(rtx_20_30(Dlss, 3, false), 3);
 }
 
 #[cfg(test)]
