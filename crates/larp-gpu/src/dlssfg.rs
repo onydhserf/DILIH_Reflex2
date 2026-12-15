@@ -318,14 +318,15 @@ fn rtx_20_30(generator: Generator, most: u32, turing_or_ampere: bool) -> u32 {
         return most;
     }
     let external_unlocker = crate::dlss::mfg_unlocker_loaded();
-    let max_generated = if external_unlocker { rtx_20_30_unlocked_max() } else { 1 };
-    most.min(max_generated)
+    let max_multiplier = if external_unlocker { rtx_20_30_unlocked_max() + 1 } else { 2 };
+    rtx_20_30_cap(generator, most, turing_or_ampere, external_unlocker, max_multiplier)
 }
 
 /// Pure policy helper, kept separate so the default and opt-in ceilings are testable.
 fn rtx_20_30_cap(generator: Generator, most: u32, turing_or_ampere: bool, external_unlocker: bool, max_multiplier: u32) -> u32 {
     if turing_or_ampere && matches!(generator, Generator::Dlss | Generator::Skodar) {
-        most.min(if external_unlocker { max_multiplier.clamp(2, 4) - 1 } else { 1 })
+        let max_generated = if external_unlocker { max_multiplier.clamp(2, 4) - 1 } else { 1 };
+        most.min(max_generated)
     } else {
         most
     }
