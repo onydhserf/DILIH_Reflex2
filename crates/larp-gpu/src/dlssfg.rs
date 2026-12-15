@@ -289,25 +289,20 @@ fn unlock_cap() -> bool {
     })
 }
 
-/// `most` held to one generated frame (2x) for DLSS frame generation (the layer's or Skodar's) on an
-/// RTX 40 card (`rtx_40`) with `LARP_FG_UNLOCK_CAP=2` (`cap`); else as it is.
-fn rtx_40_cap(generator: Generator, most: u32, rtx_40: bool, cap: bool) -> u32 {
-    if cap && past_card(generator, most, rtx_40) { 1 } else { most }
-}
-
-/// Whether `count` generated frames by `generator` are past what the card's own DLSS frame
-/// generation makes: more than one (3x, 4x) by DLSS or Skodar on an RTX 40 card (`rtx_40`), whose
-/// own most is 2x; there they come from the MFG Unlocker or the built-in unlock.
+/// Whether DLSS/Skodar's 3x or 4x is beyond the card's own frame-generation capability.
 fn past_card(generator: Generator, count: u32, rtx_40: bool) -> bool {
     rtx_40 && count > 1 && matches!(generator, Generator::Dlss | Generator::Skodar)
 }
 
-/// The words for [`past_card`]'s case, in the log and the menu.
+/// The words for `past_card`'s case, in the log and in the menu.
 const PAST_CARD: &str = "3x/4x on RTX 40 is unsupported by NVIDIA and can hang the card; 2x is the card's own maximum";
 
-/// Frame generation by `generator` turned on at `count` generated to each frame: a warning where
-/// that is past the card's own ([`past_card`]), once a run for each count (issue #351: 4x through
-/// the MFG Unlocker on an RTX 4080 ended in a GPU hang about every half hour).
+/// Holds RTX 40 DLSS/Skodar to 2x when the explicit safety switch is set.
+fn rtx_40_cap(generator: Generator, most: u32, rtx_40: bool, cap: bool) -> u32 {
+    if cap && past_card(generator, most, rtx_40) { 1 } else { most }
+}
+
+/// Warn once per requested multiplier when DLSS/Skodar is asked past the card's own limit.
 fn warn_past_card(generator: Generator, count: u32) {
     static SAID: AtomicU32 = AtomicU32::new(0);
     if !past_card(generator, count, crate::vendor::rtx_40_card()) {
@@ -859,6 +854,7 @@ struct Inputs {
     vectors_jittered: bool,
     vectors_at_output: bool,
     camera: Option<Camera>,
+    consumed: crate::framewarp::ConsumedInput,
 }
 
 /// Pairs of copies taken in turn, one a frame ([`input_copies`]).
@@ -1099,7 +1095,7 @@ pub(crate) fn dispatched(list: &HostList, title_list: This, d: &Dispatched) {
     {
         crate::place::note_camera(&c.matrix);
     }
-    if generated_each() == 0 {
+    if generated_each() == 0 && !crate::framewarp::wants_inputs() {
         return;
     }
     let _zone = larp_tracy::zone!("frame generation: copy the frame's inputs");
@@ -1141,6 +1137,7 @@ pub(crate) fn dispatched(list: &HostList, title_list: This, d: &Dispatched) {
         vectors_jittered: d.vectors_jittered,
         vectors_at_output: d.vectors_at_output,
         camera: CAMERA_SOURCE.get().and_then(|read| read()),
+        consumed: crate::framewarp::snapshot_consumed(),
     };
     // (The list the submission will name: with calls written down, not the
     // title's, `crate::list::thin`; the title's otherwise.)
@@ -1177,6 +1174,26 @@ pub(crate) fn submitted(lists: &[This]) {
     PENDING_ANY.store(!pending.is_empty(), Relaxed);
 }
 
+/// Whether the title's depth, motion vectors and camera should be copied for Reflex 2 Frame Warp.
+#[allow(dead_code)]
+pub(crate) fn wants_inputs() -> bool {
+    crate::framewarp::active()
+}
+
+/// Takes the last submitted upscaler inputs for direct (non-frame-generation) Frame Warp.
+pub(crate) fn take_for_framewarp() -> Option<crate::framewarp::WarpFrameInputs> {
+    let i = held(&SUBMITTED).take()?;
+    let view = i.camera.as_ref().and_then(|camera| View::of(camera, i.planes, i.fov, i.depth_inverted))?;
+    Some(crate::framewarp::WarpFrameInputs {
+        depth: i.copies.depth.clone(),
+        depth_size: i.render,
+        depth_inverted: i.depth_inverted,
+        reset: i.reset,
+        view,
+        consumed: i.consumed,
+    })
+}
+
 /// The title's camera as DLSS Ray Reconstruction takes it (`crate::dlss`),
 /// read now, on the thread that records the upscaler dispatch: world to view
 /// and view to clip (unjittered), row-major, row vectors (NVIDIA's DLSS-RR
@@ -1211,7 +1228,7 @@ fn slfg_flag(which: usize, default: u8) -> u8 {
     read[which].unwrap_or(default)
 }
 
-type M4 = [[f64; 4]; 4];
+pub(crate) type M4 = [[f64; 4]; 4];
 
 fn mul(a: &M4, b: &M4) -> M4 {
     let mut out = [[0.0; 4]; 4];
@@ -1230,18 +1247,18 @@ fn single(m: &M4) -> [[f32; 4]; 4] {
 /// A camera as the feature wants it. Vectors are rows and a matrix stands
 /// to their right, as in the title: translation in the fourth row.
 #[derive(Clone, Copy)]
-struct View {
+pub(crate) struct View {
     /// Camera space to the world, and back.
-    to_world: M4,
-    from_world: M4,
+    pub(crate) to_world: M4,
+    pub(crate) from_world: M4,
     /// Camera space to clip space without jitter, and back.
-    to_clip: M4,
-    from_clip: M4,
-    near: f32,
-    far: f32,
+    pub(crate) to_clip: M4,
+    pub(crate) from_clip: M4,
+    pub(crate) near: f32,
+    pub(crate) far: f32,
     /// Radians.
-    fov: f32,
-    aspect: f32,
+    pub(crate) fov: f32,
+    pub(crate) aspect: f32,
 }
 
 impl View {
@@ -1303,13 +1320,13 @@ impl View {
     }
 
     /// This camera's clip space to `other`'s.
-    fn clip_to_clip_of(&self, other: &View) -> M4 {
+    pub(crate) fn clip_to_clip_of(&self, other: &View) -> M4 {
         mul(&mul(&mul(&self.from_clip, &self.to_world), &other.from_world), &other.to_clip)
     }
 
     /// The camera in the world: its right, up and forward axes and its
     /// position.
-    fn axes(&self) -> [[f32; 3]; 4] {
+    pub(crate) fn axes(&self) -> [[f32; 3]; 4] {
         let row = |i: usize, sign: f64| [0, 1, 2].map(|j| (self.to_world[i][j] * sign) as f32);
         [row(0, 1.0), row(1, 1.0), row(2, -1.0), row(3, 1.0)]
     }

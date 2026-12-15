@@ -127,6 +127,7 @@ fn guard() -> std::sync::MutexGuard<'static, Guard> {
 
 /// The option's value (`crate::settings`).
 pub fn set(on: bool) {
+    larp_gpu::framewarp::set_first_person(on);
     let was = ON.swap(on, Ordering::AcqRel);
     if was && !on {
         OFF_PENDING.store(true, Ordering::Release);

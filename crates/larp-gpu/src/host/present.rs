@@ -163,11 +163,33 @@ impl Host {
             };
             copy.reset();
             let list = &copy.list;
+            // Direct Frame Warp runs only when the title's picture already has the output size
+            // and needs no exposure/aspect pass. Frame generation owns its separate path.
+            let warp_inputs = if crate::framewarp::active() {
+                crate::dlssfg::take_for_framewarp()
+            } else {
+                None
+            };
+            let mut warp_work = crate::framewarp::WarpWork::default();
+            let warped = if whole && own == (width, height) {
+                warp_inputs.as_ref().and_then(|inputs| {
+                    crate::framewarp::record_warp(
+                        self, list, shown, [width, height], format, inputs,
+                        crate::framewarp::WarpPath::Direct, &mut warp_work,
+                    )
+                }).is_some()
+            } else {
+                if crate::framewarp::active() {
+                    crate::framewarp::note(crate::framewarp::WarpState::Stretched);
+                }
+                false
+            };
+            let source = if warped { warp_work.output.as_ref().unwrap_or(texture) } else { texture };
             // Its card time under its own name; it goes with the
             // submission made of it below (`crate::cardzones::layer`).
             crate::cardzones::layer(list, false, "layer: the present's copy");
             let reads = if whole { crate::barriers::ACCESS_COPY_SOURCE } else { crate::barriers::ACCESS_SHADER_RESOURCE };
-            let (mut read, mut unread) = crate::barriers::bracket(shown, reads);
+            let (mut read, mut unread) = if warped { (Vec::new(), Vec::new()) } else { crate::barriers::bracket(shown, reads) };
             for plane in &over {
                 let (there, from) = crate::barriers::bracket(plane.0, crate::barriers::ACCESS_SHADER_RESOURCE);
                 read.extend(there);
@@ -186,15 +208,15 @@ impl Host {
             };
             if whole {
                 to(&mut state, D3D12_RESOURCE_STATE_COPY_DEST);
-                list.CopyResource(&back, texture);
+                list.CopyResource(&back, source);
             }
             if drawn {
                 to(&mut state, D3D12_RESOURCE_STATE_RENDER_TARGET);
                 let size = [width, height];
                 let one = (over.len() == 1).then(|| (&over[0].0.texture, over[0].1));
-                if whole || !one.is_some_and(|p| crate::planes::fused(self, list, &back, size, format, (texture, format), p)) {
+                if whole || !one.is_some_and(|p| crate::planes::fused(self, list, &back, size, format, (source, format), p)) {
                     if !whole {
-                        crate::planes::record(self, list, &back, size, format, texture, format, false);
+                        crate::planes::record(self, list, &back, size, format, source, format, false);
                     }
                     for plane in &over {
                         crate::planes::record(self, list, &back, size, format, &plane.0.texture, plane.1, true);
@@ -207,7 +229,7 @@ impl Host {
                         to(&mut state, D3D12_RESOURCE_STATE_COPY_SOURCE);
                         crate::capture::read_back(&self.device, list, &back)
                     } else {
-                        crate::capture::read_back(&self.device, list, texture)
+                        crate::capture::read_back(&self.device, list, source)
                     }
                 })
                 .flatten();
@@ -219,10 +241,10 @@ impl Host {
                 None
             };
             #[cfg(feature = "diagnostics")]
-            let probe = if slot.is_some() { None } else { crate::capture::probe(&self.device, list, texture) };
+            let probe = if slot.is_some() { None } else { crate::capture::probe(&self.device, list, source) };
             // Diagnostics: rows for the pass recorder's flash detector.
             #[cfg(feature = "diagnostics")]
-            let rows = crate::passrec::rows(list, texture, frame);
+            let rows = crate::passrec::rows(list, source, frame);
             crate::barriers::record_textures(list, &unread);
             to(&mut state, D3D12_RESOURCE_STATE_PRESENT);
             crate::cardzones::layer_close(list);
@@ -238,6 +260,10 @@ impl Host {
                     0
                 }
             };
+            // NGX's evaluation and its source depth must outlive the list that used them.
+            if warp_work.output.is_some() {
+                retire_one(0, (warp_work, warp_inputs));
+            }
             #[cfg(feature = "diagnostics")]
             crate::passrec::rows_sent(rows, flown);
             if let Some(panel) = overlay {

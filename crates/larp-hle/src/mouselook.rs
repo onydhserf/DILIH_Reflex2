@@ -208,6 +208,7 @@ unsafe extern "C" fn look_returned(_rax: u64, slot: *mut u64) {
     if crate::native::enabled() && crate::native::native_camera() && !direct_aim {
         // (The counts are the stick feed's here; these are dropped, so aiming starts from none.)
         let _ = take_delta(block as usize);
+        larp_gpu::framewarp::discard_mouse();
         if larp_gpu::mousetrace::on() {
             let before = look_turn(block);
             turn_cap(block);
@@ -241,6 +242,9 @@ unsafe extern "C" fn look_returned(_rax: u64, slot: *mut u64) {
                 if z.is_finite() && (0.02..=2.0).contains(&z) { z } else { 1.0 }
             };
             let (sx, sy) = (zoom(0x30), zoom(0x34));
+            if larp_gpu::framewarp::active() {
+                larp_gpu::framewarp::mark_input_consumed([sens * sx, sens * sy]);
+            }
             // RAGE axes: mouse right turns clockwise (heading down), mouse
             // up (dy < 0) raises the pitch.
             // 1:1 (1.4): no acceleration; bindings.ini's `Acceleration` only under `LARP_MOUSE_ACCEL=1` ([`accel_factor`]).
@@ -436,6 +440,7 @@ pub fn divert(on: bool) {
     if DIVERTED.swap(on, Ordering::Relaxed) != on {
         RAW_DX.store(0, Ordering::Relaxed);
         RAW_DY.store(0, Ordering::Relaxed);
+        larp_gpu::framewarp::discard_mouse();
     }
 }
 
@@ -496,6 +501,7 @@ fn aiming() -> bool {
 /// The counts for one run of the look on `block`.
 fn take_delta(block: usize) -> (i32, i32) {
     if DIVERTED.load(Ordering::Relaxed) {
+        larp_gpu::framewarp::discard_mouse();
         return (0, 0);
     }
     let now = now_us();
@@ -507,6 +513,7 @@ fn take_delta(block: usize) -> (i32, i32) {
     {
         RAW_DX.store(0, Ordering::Relaxed);
         RAW_DY.store(0, Ordering::Relaxed);
+        larp_gpu::framewarp::discard_mouse();
         return (0, 0);
     }
     let engine = engine_ms();
@@ -557,6 +564,7 @@ pub fn set_stick_mode(on: bool) {
     if STICK_MODE.swap(on, Ordering::Relaxed) && !on {
         RAW_DX.store(0, Ordering::Relaxed);
         RAW_DY.store(0, Ordering::Relaxed);
+        larp_gpu::framewarp::discard_mouse();
     }
 }
 
@@ -574,6 +582,7 @@ pub fn set_captured(hwnd: *mut std::ffi::c_void, on: bool) {
     if !on {
         RAW_DX.store(0, Ordering::Relaxed);
         RAW_DY.store(0, Ordering::Relaxed);
+        larp_gpu::framewarp::discard_mouse();
         if was {
             // SAFETY: releases the clip.
             unsafe { ClipCursor(std::ptr::null()) };
@@ -781,6 +790,9 @@ fn raw_input(lparam: isize) {
             MOVED_US.store(now_us(), Ordering::Relaxed);
         }
         RAW_DY.fetch_add(mouse.lLastY, Ordering::Relaxed);
+        if CAPTURED.load(Ordering::Relaxed) && !DIVERTED.load(Ordering::Relaxed) && !STICK_MODE.load(Ordering::Relaxed) {
+            larp_gpu::framewarp::record_mouse_counts(mouse.lLastX, mouse.lLastY);
+        }
     }
 }
 

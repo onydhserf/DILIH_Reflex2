@@ -6532,6 +6532,12 @@ fn hand_back(back: &[Declared]) {
 }
 
 impl Host {
+    /// Graphics queue timestamp frequency in Hz for GPU timing passes (Frame Warp).
+    pub(crate) fn graphics_timestamp_frequency(&self) -> Option<u64> {
+        // SAFETY: live graphics command queue.
+        unsafe { self.queues[crate::queues::GRAPHICS].GetTimestampFrequency().ok() }.filter(|&f| f > 0)
+    }
+
     /// Whether the host runs mesh shaders at shader model 6.6 (translated
     /// mesh shaders need both); said at the start (`crate::hostcaps`).
     pub(crate) fn mesh_shaders(&self) -> bool {

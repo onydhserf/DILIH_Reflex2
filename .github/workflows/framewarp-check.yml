@@ -1,0 +1,19 @@
+name: Reflex 2 Frame Warp checks
+
+on:
+  push:
+    branches: [feature/reflex2-frame-warp]
+  pull_request:
+    branches: [main]
+
+jobs:
+  checks:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.98.1
+        with:
+          components: clippy
+      - name: DILIH checks
+        shell: pwsh
+        run: ./scripts/check.ps1

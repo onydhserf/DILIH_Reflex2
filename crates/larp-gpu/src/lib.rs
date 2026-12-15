@@ -94,6 +94,7 @@ mod bgidle;
 mod viewpass;
 pub mod dlss;
 pub mod dlssfg;
+pub mod framewarp;
 mod fgresume;
 /// Frame generation's timed-out waits before a removal (issue #351).
 mod fg_hang;
