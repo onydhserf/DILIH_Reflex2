@@ -1558,15 +1558,15 @@ impl NgxLatewarpState {
         map.set_resource(c"Latewarp.NoWarpMask", std::ptr::null_mut());
         map.set_resource(c"Latewarp.MatrixBuffer", std::ptr::null_mut());
 
-        map.set_pointer(c"Latewarp.WorldToViewMatrix", self.mats[0].as_ptr().cast());
-        map.set_pointer(c"Latewarp.ViewToClipMatrix", self.mats[1].as_ptr().cast());
+        map.set_pointer(c"Latewarp.WorldToViewMatrix", self.mats[0].as_mut_ptr().cast());
+        map.set_pointer(c"Latewarp.ViewToClipMatrix", self.mats[1].as_mut_ptr().cast());
         map.set_pointer(
             c"Latewarp.PrevRenderedWorldToViewMatrix",
-            self.mats[2].as_ptr().cast(),
+            self.mats[2].as_mut_ptr().cast(),
         );
         map.set_pointer(
             c"Latewarp.PrevRenderedViewToClipMatrix",
-            self.mats[3].as_ptr().cast(),
+            self.mats[3].as_mut_ptr().cast(),
         );
 
         let set_rect = |bx: &std::ffi::CStr,
