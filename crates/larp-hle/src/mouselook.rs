@@ -208,6 +208,7 @@ unsafe extern "C" fn look_returned(_rax: u64, slot: *mut u64) {
     if crate::native::enabled() && crate::native::native_camera() && !direct_aim {
         // (The counts are the stick feed's here; these are dropped, so aiming starts from none.)
         let _ = take_delta(block as usize);
+        larp_gpu::framewarp::discard_mouse();
         if larp_gpu::mousetrace::on() {
             let before = look_turn(block);
             turn_cap(block);
@@ -500,6 +501,7 @@ fn aiming() -> bool {
 /// The counts for one run of the look on `block`.
 fn take_delta(block: usize) -> (i32, i32) {
     if DIVERTED.load(Ordering::Relaxed) {
+        larp_gpu::framewarp::discard_mouse();
         return (0, 0);
     }
     let now = now_us();
@@ -511,6 +513,7 @@ fn take_delta(block: usize) -> (i32, i32) {
     {
         RAW_DX.store(0, Ordering::Relaxed);
         RAW_DY.store(0, Ordering::Relaxed);
+        larp_gpu::framewarp::discard_mouse();
         return (0, 0);
     }
     let engine = engine_ms();
