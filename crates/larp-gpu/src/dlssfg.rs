@@ -289,6 +289,36 @@ fn unlock_cap() -> bool {
     })
 }
 
+/// Whether DLSS/Skodar's 3x or 4x is beyond the card's own frame-generation capability.
+fn past_card(generator: Generator, count: u32, rtx_40: bool) -> bool {
+    rtx_40 && count > 1 && matches!(generator, Generator::Dlss | Generator::Skodar)
+}
+
+/// The words for `past_card`'s case, in the log and in the menu.
+const PAST_CARD: &str = "3x/4x on RTX 40 is unsupported by NVIDIA and can hang the card; 2x is the card's own maximum";
+
+/// Holds RTX 40 DLSS/Skodar to 2x when the explicit safety switch is set.
+fn rtx_40_cap(generator: Generator, most: u32, rtx_40: bool, cap: bool) -> u32 {
+    if cap && past_card(generator, most, rtx_40) { 1 } else { most }
+}
+
+/// Warn once per requested multiplier when DLSS/Skodar is asked past the card's own limit.
+fn warn_past_card(generator: Generator, count: u32) {
+    static SAID: AtomicU32 = AtomicU32::new(0);
+    if !past_card(generator, count, crate::vendor::rtx_40_card()) {
+        return;
+    }
+    let bit = 1 << count.min(31);
+    if SAID.fetch_or(bit, Relaxed) & bit == 0 {
+        tracing::warn!(
+            generated_each = count,
+            "{} frame generation at {}x: {PAST_CARD} (LARP_FG_UNLOCK_CAP=2 holds it to 2x)",
+            generator.name(),
+            count + 1
+        );
+    }
+}
+
 /// `most` held to one generated frame (2x) for DLSS frame generation (the layer's or Skodar's) on an
 /// RTX 20/30 card (`turing_or_ampere`): DLSS frame generation runs there only through the MFG Unlocker
 /// (NGX then says it is available), and at most 2x (owner, 1.4: "RTX 20/30 with the unlocker, then at
