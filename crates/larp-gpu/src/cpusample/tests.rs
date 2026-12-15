@@ -407,7 +407,7 @@ fn busy_threads_are_found_while_others_allocate() {
             "larp-waits",
             Box::new(|stop, _| {
                 while !stop.load(Ordering::Relaxed) {
-                    std::thread::sleep(Duration::from_millis(1));
+                    std::thread::sleep(Duration::from_millis(10));
                 }
             }),
         ),
